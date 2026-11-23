@@ -358,6 +358,91 @@ def test_coco_conversion_skips_unlabelled_frames_and_brush_masks(tmp_path):
     assert line[0] == "3" and line[1:3] == ["0.90000", "0.40000"]
 
 
+def _roboflow_split(folder, images, annotations):
+    """One split of a Roboflow COCO export: folder/_annotations.coco.json."""
+    import json
+
+    folder.mkdir(parents=True)
+    coco = {
+        "images": images,
+        # Roboflow adds a category named after the project, and numbers by name.
+        "categories": [{"id": 0, "name": "embryos-x1y2"}, {"id": 1, "name": "cell"},
+                       {"id": 2, "name": "chorion"}, {"id": 3, "name": "needle"},
+                       {"id": 4, "name": "yolk"}],
+        "annotations": annotations,
+    }
+    (folder / "_annotations.coco.json").write_text(json.dumps(coco))
+
+
+def _frames(folder, names, size=(100, 75)):
+    import cv2
+
+    folder.mkdir(parents=True)
+    for name in names:
+        cv2.imwrite(str(folder / f"{name}.png"), np.zeros((size[1], size[0], 3), np.uint8))
+
+
+def test_roboflow_export_maps_back_to_the_frames_across_splits(tmp_path, capsys):
+    from ump_suite.vision.tools.labels_to_yolo import main, original_stem
+
+    assert original_stem("inject__t21__f000030_png.rf.0a1b2c3d4e5f.jpg") == "inject__t21__f000030"
+    assert original_stem("inject__t21__f000030.png") == "inject__t21__f000030"
+    _frames(tmp_path / "images", ["a__t1__f0", "a__t2__f0", "a__t3__f0"])
+    export = tmp_path / "roboflow"
+    # Scaled to 640x480: the same shape, so the normalized outline still fits.
+    _roboflow_split(export / "train", [
+        {"id": 0, "file_name": "a__t1__f0_png.rf.aaaa1111.jpg", "width": 640, "height": 480},
+        {"id": 1, "file_name": "a__t3__f0_png.rf.cccc3333.jpg", "width": 640, "height": 480},
+    ], [{"image_id": 0, "category_id": 2, "segmentation": [[64, 48, 128, 48, 128, 96]]}])
+    _roboflow_split(export / "valid", [
+        {"id": 0, "file_name": "a__t2__f0_png.rf.bbbb2222.jpg", "width": 640, "height": 480},
+    ], [{"image_id": 0, "category_id": 1, "segmentation": [[0, 0, 64, 0, 64, 48]]}])
+    assert main(["--coco", str(export), "--images", str(tmp_path / "images"),
+                 "--out", str(tmp_path / "labels")]) == 0
+    out = capsys.readouterr().out
+    assert "2 image(s) converted; 1 without polygons" in out
+    assert "{'chorion': 1, 'cell': 1}" in out and "1 image(s) without a label file" in out
+    assert "[warn]" not in out
+    chorion = (tmp_path / "labels" / "a__t1__f0.txt").read_text().split()
+    assert chorion[:3] == ["0", "0.10000", "0.10000"]
+    assert (tmp_path / "labels" / "a__t2__f0.txt").read_text().startswith("2 ")
+
+
+def test_roboflow_augmented_copies_and_reshaped_exports_are_refused(tmp_path):
+    from ump_suite.vision.tools.labels_to_yolo import main
+
+    _frames(tmp_path / "images", ["a__t1__f0"])
+    poly = [{"image_id": 0, "category_id": 2, "segmentation": [[1, 1, 9, 1, 9, 9]]},
+            {"image_id": 1, "category_id": 2, "segmentation": [[1, 1, 9, 1, 9, 9]]}]
+    copies = tmp_path / "copies"
+    _roboflow_split(copies / "train", [
+        {"id": 0, "file_name": "a__t1__f0_png.rf.aaaa1111.jpg", "width": 100, "height": 75},
+        {"id": 1, "file_name": "a__t1__f0_png.rf.dddd4444.jpg", "width": 100, "height": 75},
+    ], poly)
+    with pytest.raises(ValueError, match="without augmentations"):
+        main(["--coco", str(copies), "--images", str(tmp_path / "images"),
+              "--out", str(tmp_path / "labels")])
+    square = tmp_path / "square"
+    _roboflow_split(square / "train", [
+        {"id": 0, "file_name": "a__t1__f0_png.rf.aaaa1111.jpg", "width": 640, "height": 640},
+    ], poly[:1])
+    with pytest.raises(ValueError, match="resized to another shape"):
+        main(["--coco", str(square), "--images", str(tmp_path / "images"),
+              "--out", str(tmp_path / "labels2")])
+
+
+def test_labels_that_match_no_frame_are_reported(tmp_path, capsys):
+    from ump_suite.vision.tools.labels_to_yolo import main
+
+    _frames(tmp_path / "images", ["a__t1__f0"])
+    _roboflow_split(tmp_path / "export" / "train", [
+        {"id": 0, "file_name": "other_name.jpg", "width": 100, "height": 75},
+    ], [{"image_id": 0, "category_id": 2, "segmentation": [[1, 1, 9, 1, 9, 9]]}])
+    main(["--coco", str(tmp_path / "export"), "--images", str(tmp_path / "images"),
+          "--out", str(tmp_path / "labels")])
+    assert "1 label file(s) match no frame" in capsys.readouterr().out
+
+
 def _recording(root, trial_pixels):
     """Write a folder of one-row trials: {trial number: frame pixel value}."""
     import cv2

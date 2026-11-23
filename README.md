@@ -678,7 +678,11 @@ Label by hand; that is what a model you trust is trained on.
    is "topmost" is worked out later from the positions. Outlines overlap: the
    chorion is the whole circle, with the yolk, cell and any needle crossing it
    drawn on top. Draw polygons, not brush masks. Export **COCO 1.0** (CVAT) and
-   convert, which numbers the classes by name:
+   convert, which numbers the classes by name. From **Roboflow**, generate a version
+   with **no preprocessing** (no resize) and **no augmentations**, export it as
+   **COCO Segmentation**, unzip it, and pass the folder to `--coco`: the converter
+   reads every split, strips the `_png.rf.<hash>` Roboflow adds to each name so the
+   labels match your frames, and refuses augmented copies or a reshaped export:
    ```bash
    python3 -m ump_suite.vision.tools.labels_to_yolo --coco export.json \
        --images ~/embryo_labels/images --out ~/embryo_labels/labels
