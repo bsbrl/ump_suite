@@ -427,14 +427,14 @@ def main():
             rclpy.shutdown()
 
 
-def main_dual():
-    """Run two UMP driver nodes in a single process so they share one SDK instance."""
-    from .runtime_guard import acquire_process_lock
-    acquire_process_lock("sensapex")
+def dual_driver_nodes():
+    """
+    Return UMP 1's driver node, and UMP 2's when the SDK lists device 2.
 
-    rclpy.init()
-
-    from rclpy.executors import MultiThreadedExecutor
+    UMP 1 is required: without it this raises, as before. UMP 2 is optional:
+    unplugged or lent out, it is reported and left out, and UMP 1 runs alone.
+    Asking the SDK first keeps a half-built UMP 2 node out of the process.
+    """
     from rclpy.parameter import Parameter
 
     node1 = UMPDriverNode("ump_driver_node", parameter_overrides=[
@@ -442,6 +442,13 @@ def main_dual():
         Parameter("poll_ms", value=50),
         Parameter("topic_prefix", value="ump"),
     ])
+    devices = list(node1.ump.list_devices())
+    if 2 not in devices:
+        node1.get_logger().warn(
+            f"UMP 2 is not connected (devices seen: {devices}); running UMP 1 alone. "
+            "The /ump2 topics stay silent until UMP 2 is plugged in and the rig is restarted."
+        )
+        return [node1]
     node2 = UMPDriverNode("ump2_driver_node", parameter_overrides=[
         Parameter("device_id", value=2),
         Parameter("poll_ms", value=50),
@@ -449,17 +456,29 @@ def main_dual():
         # The injection macro and its topics belong to UMP 1 only.
         Parameter("injection_enabled", value=False),
     ])
+    return [node1, node2]
 
+
+def main_dual():
+    """Run the UMP driver nodes in a single process so they share one SDK instance."""
+    from .runtime_guard import acquire_process_lock
+    acquire_process_lock("sensapex")
+
+    rclpy.init()
+
+    from rclpy.executors import MultiThreadedExecutor
+
+    nodes = dual_driver_nodes()
     executor = MultiThreadedExecutor()
-    executor.add_node(node1)
-    executor.add_node(node2)
+    for node in nodes:
+        executor.add_node(node)
     try:
         executor.spin()
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
         executor.shutdown()
-        node1.destroy_node()
-        node2.destroy_node()
+        for node in nodes:
+            node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
