@@ -23,9 +23,11 @@ import math
 import time
 from dataclasses import asdict, dataclass
 
-# Limits shared by the GUI boxes and the driver's validation. Speed matches the
-# UMP panels; the pressure driver additionally clamps to the device range.
-SPEED_MIN_UM_S, SPEED_MAX_UM_S = 10, 2000
+# Limits shared by the GUI boxes and the driver's validation. Speed is the uMp-4's
+# rated maximum (5 mm/s), not the lower range of the UMP hand panels it used to
+# match; the SDK itself caps nothing and only refuses speeds under 1 um/s. The
+# pressure driver additionally clamps to the device range.
+SPEED_MIN_UM_S, SPEED_MAX_UM_S = 10, 5000
 STEP_LIMIT_UM = 2000
 PRESSURE_LIMIT_MBAR = 1000.0
 DURATION_MIN_MS, DURATION_MAX_MS = 1, 10000

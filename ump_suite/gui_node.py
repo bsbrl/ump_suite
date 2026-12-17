@@ -114,7 +114,8 @@ from .ros_interfaces import (
 
 
 AXIS_MIN, AXIS_MAX = 0, 20000
-SPEED_MIN, SPEED_MAX = 10, 2000
+# The uMp-4's rated maximum is 5 mm/s; the SDK caps nothing above 1 um/s.
+SPEED_MIN, SPEED_MAX = 10, 5000
 MOTOR_MIN, MOTOR_MAX = -1_000_000, 1_000_000
 
 # Matches the Fluigent LineUP push-pull channel range (+/-1000 mbar). The

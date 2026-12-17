@@ -11,6 +11,8 @@ from ump_suite.injection import (
     DURATION_MAX_MS,
     InjectionParams,
     InjectionSequence,
+    SPEED_MAX_UM_S,
+    SPEED_MIN_UM_S,
     STEP_LIMIT_UM,
     decode_params_message,
     encode_params_message,
@@ -104,7 +106,7 @@ def test_axis_defaults_to_x_and_accepts_any_case():
 
 
 @pytest.mark.parametrize("changes", [
-    {"speed_um_s": 9}, {"speed_um_s": 2001}, {"step_um": 0},
+    {"speed_um_s": SPEED_MIN_UM_S - 1}, {"speed_um_s": SPEED_MAX_UM_S + 1}, {"step_um": 0},
     {"step_um": STEP_LIMIT_UM + 1}, {"pressure_mbar": 1000.5},
     {"pressure_mbar": float("nan")}, {"duration_ms": 0},
     {"duration_ms": DURATION_MAX_MS + 1}, {"step_um": 2.5}, {"speed_um_s": "fast"},
